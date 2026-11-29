@@ -23,16 +23,12 @@ jobs:
       - name: Setup Android SDK
         uses: android-actions/setup-android@v4
         with:
-          packages: "platform-tools platforms;android-37.0 build-tools;36.0.0"
-      - name: Ensure API 37 platform compatibility
+          packages: "platform-tools platforms;android-37.2 build-tools;36.0.0"
+      - name: Verify Android SDK
         shell: bash
         run: |
           sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:?Android SDK not configured}}"
-          test -f "$sdk/platforms/android-37.0/android.jar"
-          # Some AGP tools still look for the legacy platform directory.
-          if [[ ! -e "$sdk/platforms/android-37" ]]; then
-            ln -s android-37.0 "$sdk/platforms/android-37"
-          fi
+          test -f "$sdk/platforms/android-37.2/android.jar"
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '9.6.0'

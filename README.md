@@ -15,7 +15,7 @@ Android 10 and later restrict access to subscriber identifiers. When individual 
 
 ## Build
 
-Use JDK 17, Gradle 9.6.0 and Android SDK 37.
+Use JDK 17, Gradle 9.6.0 and Android SDK 37.2.
 
 ```sh
 gradle testDebugUnitTest lintDebug assembleDebug
