@@ -5,6 +5,7 @@ A lightweight Android app for tracking mobile data and Wi-Fi usage.
 - Daily usage history and a usage chart
 - Independent data budgets and custom billing periods
 - Remaining data and daily/weekly allowances
+- Manual usage adjustments per cycle
 - Material 3, dynamic color and dark mode
 
 ## Requirements

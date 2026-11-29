@@ -166,7 +166,8 @@ private fun Dashboard(repo: UsageRepository, activity: ComponentActivity) {
                 }
                 item {
                     BudgetCard(budget, usage?.cycleBytes, now, zone,
-                        onEdit = { dialog = "edit" }, onReset = { dialog = "reset" })
+                        onEdit = { dialog = "edit" }, onReset = { dialog = "reset" },
+                        onAdjust = { dialog = "adjust" })
                 }
                 if (source.available) {
                     item {
@@ -186,12 +187,19 @@ private fun Dashboard(repo: UsageRepository, activity: ComponentActivity) {
             }
         }
     }
-    if (dialog != null) {
+    if (dialog == "adjust" && budget != null) {
+        UsageAdjustmentDialog(budget.excludedBytes, onDismiss = { dialog = null }) { excluded ->
+            repo.save(source, budget.copy(excludedBytes = excluded))
+            dialog = null
+            generation++
+        }
+    } else if (dialog != null && dialog != "adjust") {
         BudgetDialog(budget, dialog == "reset", onDismiss = { dialog = null }, onClear = {
             repo.clear(source); dialog = null; generation++
         }) { bytes, days ->
             val start = if (dialog == "reset") System.currentTimeMillis() else budget?.start ?: System.currentTimeMillis()
-            repo.save(source, Budget(bytes, days, start))
+            val excluded = if (dialog == "reset") 0L else budget?.excludedBytes ?: 0L
+            repo.save(source, Budget(bytes, days, start, excluded))
             dialog = null
             generation++
         }
@@ -199,7 +207,7 @@ private fun Dashboard(repo: UsageRepository, activity: ComponentActivity) {
 }
 
 @Composable
-private fun BudgetCard(budget: Budget?, used: Long?, now: Long, zone: ZoneId, onEdit: () -> Unit, onReset: () -> Unit) {
+private fun BudgetCard(budget: Budget?, rawUsed: Long?, now: Long, zone: ZoneId, onEdit: () -> Unit, onReset: () -> Unit, onAdjust: () -> Unit) {
     Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -211,7 +219,8 @@ private fun BudgetCard(budget: Budget?, used: Long?, now: Long, zone: ZoneId, on
                 Button(onClick = onEdit) { Text("Set budget") }
             } else {
                 val left = budget.daysLeft(now, zone)
-                Text(formatBytes(used?.let(budget::remaining)), style = MaterialTheme.typography.displaySmall)
+                val used = rawUsed?.let(budget::adjustedUsage)
+                Text(formatBytes(rawUsed?.let(budget::remaining)), style = MaterialTheme.typography.displaySmall)
                 Text("Remaining · $left days left", style = MaterialTheme.typography.bodyMedium)
                 if (used != null) {
                     val progress = (used.toDouble() / budget.bytes).coerceIn(0.0, 1.0).toFloat()
@@ -219,21 +228,31 @@ private fun BudgetCard(budget: Budget?, used: Long?, now: Long, zone: ZoneId, on
                         color = if (used > budget.bytes) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
                 }
                 Text("${formatBytes(used)} used / ${formatBytes(budget.bytes)}", style = MaterialTheme.typography.labelMedium)
+                if (budget.excludedBytes > 0) {
+                    Text("${formatBytes(budget.excludedBytes)} excluded", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
                 HorizontalDivider()
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                     Column(Modifier.weight(1f)) {
                         Text("Daily allowance", style = MaterialTheme.typography.labelMedium)
-                        Text(formatBytes(used?.let { budget.daily(it, now, zone) }), style = MaterialTheme.typography.titleLarge)
+                        Text(formatBytes(rawUsed?.let { budget.daily(it, now, zone) }), style = MaterialTheme.typography.titleLarge)
                     }
                     Column(Modifier.weight(1f)) {
                         Text("Weekly allowance", style = MaterialTheme.typography.labelMedium)
-                        Text(formatBytes(used?.let { budget.weekly(it, now, zone) }), style = MaterialTheme.typography.titleLarge)
+                        Text(formatBytes(rawUsed?.let { budget.weekly(it, now, zone) }), style = MaterialTheme.typography.titleLarge)
                     }
                 }
-                TextButton(onClick = onReset) {
-                    Icon(Icons.Outlined.RestartAlt, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Reset cycle")
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(onClick = onAdjust, modifier = Modifier.weight(1f)) {
+                        Icon(Icons.Outlined.Tune, null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Adjust usage")
+                    }
+                    TextButton(onClick = onReset, modifier = Modifier.weight(1f)) {
+                        Icon(Icons.Outlined.RestartAlt, null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Reset cycle")
+                    }
                 }
             }
         }
@@ -299,6 +318,35 @@ private fun BudgetDialog(budget: Budget?, reset: Boolean, onDismiss: () -> Unit,
             Button(enabled = valid, onClick = { onSave((mb!! * 1e6).toLong(), days!!) }) {
                 Text(if (reset) "Reset" else "Save")
             }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
+}
+
+@Composable
+private fun UsageAdjustmentDialog(excludedBytes: Long, onDismiss: () -> Unit, onSave: (Long) -> Unit) {
+    var amount by remember(excludedBytes) {
+        mutableStateOf(java.math.BigDecimal.valueOf(excludedBytes, 6).stripTrailingZeros().toPlainString())
+    }
+    val bytes = amount.trim().toBigDecimalOrNull()?.let { mb ->
+        if (mb.signum() >= 0 && mb <= java.math.BigDecimal("1000000000")) {
+            runCatching { mb.movePointRight(6).longValueExact() }.getOrNull()
+        } else null
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Adjust usage") },
+        text = {
+            OutlinedTextField(
+                value = amount,
+                onValueChange = { amount = it },
+                label = { Text("Total excluded (MB)") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                singleLine = true
+            )
+        },
+        confirmButton = {
+            Button(enabled = bytes != null, onClick = { bytes?.let(onSave) }) { Text("Save") }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )

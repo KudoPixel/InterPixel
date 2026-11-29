@@ -65,18 +65,20 @@ class UsageRepository(private val context: Context) {
         val bytes = prefs.getLong("${source.key}.bytes", 0)
         val start = prefs.getLong("${source.key}.start", 0)
         val days = prefs.getInt("${source.key}.days", 30)
-        return if (bytes > 0 && start > 0 && days in 1..366) Budget(bytes, days, start) else null
+        val excluded = prefs.getLong("${source.key}.excludedBytes", 0).coerceAtLeast(0)
+        return if (bytes > 0 && start > 0 && days in 1..366) Budget(bytes, days, start, excluded) else null
     }
 
     fun save(source: Source, budget: Budget) {
         prefs.edit().putLong("${source.key}.bytes", budget.bytes)
             .putLong("${source.key}.start", budget.start)
-            .putInt("${source.key}.days", budget.days).apply()
+            .putInt("${source.key}.days", budget.days)
+            .putLong("${source.key}.excludedBytes", budget.excludedBytes).apply()
     }
 
     fun clear(source: Source) {
         prefs.edit().remove("${source.key}.bytes").remove("${source.key}.start")
-            .remove("${source.key}.days").apply()
+            .remove("${source.key}.days").remove("${source.key}.excludedBytes").apply()
     }
 
     private fun query(source: Source, start: Long, end: Long): Long? {
