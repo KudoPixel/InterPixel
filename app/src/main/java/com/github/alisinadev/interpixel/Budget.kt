@@ -30,6 +30,10 @@ data class Budget(val bytes: Long, val days: Int, val start: Long, val excludedB
 
     fun weekly(used: Long, now: Long, zone: ZoneId): Long? {
         val left = daysLeft(now, zone)
-        return if (left > 0) (remaining(used).toDouble() / left * minOf(7, left)).toLong() else null
+        if (left <= 0) return null
+        val available = remaining(used)
+        val weekDays = minOf(7, left)
+        // Integer arithmetic avoids floating-point rounding and multiplication overflow.
+        return (available / left) * weekDays + ((available % left) * weekDays) / left
     }
 }
